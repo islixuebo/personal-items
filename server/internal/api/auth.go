@@ -29,6 +29,7 @@ const (
 // A zero value disables GitHub and WebAuthn endpoints (they answer 404).
 type AuthConfig struct {
 	Port               string
+	FrontendURL        string // dev 态回调后跳回的 Vite 地址；为空则跳 "/"
 	GithubClientID     string
 	GithubClientSecret string
 	GithubAllowedLogin string
@@ -197,7 +198,11 @@ func (a *api) githubCallback(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, http.StatusInternalServerError, codeInternal, "写入会话失败")
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusFound)
+	target := a.authCfg.FrontendURL
+	if target == "" {
+		target = "/"
+	}
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 func (a *api) sessionInfo(w http.ResponseWriter, r *http.Request) {

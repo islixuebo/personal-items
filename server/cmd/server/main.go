@@ -61,6 +61,7 @@ func main() {
 	}
 	authCfg := api.AuthConfig{
 		Port:               port,
+		FrontendURL:        os.Getenv("FRONTEND_URL"),
 		GithubClientID:     os.Getenv("GITHUB_CLIENT_ID"),
 		GithubClientSecret: os.Getenv("GITHUB_CLIENT_SECRET"),
 		GithubAllowedLogin: os.Getenv("GITHUB_ALLOWED_LOGIN"),
@@ -75,8 +76,13 @@ func main() {
 		}
 	}
 
+	embedded := web.HasIndex()
+	if !embedded && authCfg.FrontendURL == "" {
+		authCfg.FrontendURL = "http://localhost:38418"
+	}
+
 	handler := api.New(st, cip, sm, authCfg)
-	if web.HasIndex() {
+	if embedded {
 		root := http.NewServeMux()
 		root.Handle("/api/", handler)
 		root.Handle("/", spaHandler())
