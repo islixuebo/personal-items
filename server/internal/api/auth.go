@@ -468,6 +468,7 @@ func (a *api) deleteCredentials(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) putCeremony(token string, session webauthn.SessionData) {
+	session.Expires = time.Now().Add(ceremonyTTL)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.pending[token] = session
