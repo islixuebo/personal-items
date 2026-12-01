@@ -196,12 +196,12 @@ func TestUnknownRouteReturns404(t *testing.T) {
 	e.wantError(e.do(true, "GET", "/systems", nil), http.StatusNotFound, "not_found")
 }
 
-// /api/auth/* is reserved for Task 3 and must bypass the session middleware
-// (those routes decide 401/404 themselves); nothing else may skip it.
+// /api/auth/* must bypass the session middleware (those routes decide
+// 401/404 themselves); nothing else may skip it.
 func TestAuthPrefixBypassesMiddleware(t *testing.T) {
 	e := newEnv(t)
-	w := e.do(false, "GET", "/api/auth/session", nil)
-	e.wantStatus(w, http.StatusNotFound) // not implemented yet → fallback 404, NOT 401
+	w := e.do(false, "POST", "/api/auth/dev-login", nil)
+	e.wantStatus(w, http.StatusNotFound) // dev login disabled → handler 404, NOT middleware 401
 	w = e.do(false, "GET", "/api/authorize", nil)
 	e.wantStatus(w, http.StatusUnauthorized) // "authorize" is not under /auth/
 }

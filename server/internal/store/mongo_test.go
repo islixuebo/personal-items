@@ -36,12 +36,14 @@ func TestMongoStore(t *testing.T) {
 	}
 
 	// indexes exist as specified (§5): users.githubId unique, accounts.systemId,
-	// secrets.type, secrets.expiresAt
+	// secrets.type, secrets.expiresAt, webauthn_credentials.credentialId unique, .userId
 	for _, ix := range [][2]string{
 		{collUsers, "githubId_1"},
 		{collAccounts, "systemId_1"},
 		{collSecrets, "type_1"},
 		{collSecrets, "expiresAt_1"},
+		{collCredentials, "credentialId_1"},
+		{collCredentials, "userId_1"},
 	} {
 		coll, keys := ix[0], ix[1]
 		names, err := m.db.Collection(coll).Indexes().ListSpecifications(ctx, nil)
@@ -52,7 +54,7 @@ func TestMongoStore(t *testing.T) {
 		for _, s := range names {
 			if s.Name == keys {
 				found = true
-				if keys == "githubId_1" && (s.Unique == nil || !*s.Unique) {
+				if (keys == "githubId_1" || keys == "credentialId_1") && (s.Unique == nil || !*s.Unique) {
 					t.Errorf("index %s must be unique", keys)
 				}
 			}
@@ -186,5 +188,49 @@ func TestMongoStore(t *testing.T) {
 	}
 	if err := m.DeleteSecret(ctx, sd[0].ID); err != ErrNotFound {
 		t.Fatalf("DeleteSecret twice = %v", err)
+	}
+
+	// users: upsert keyed by githubId refreshes the row instead of duplicating
+	u := &User{GithubID: 42, GithubLogin: "octo", AvatarURL: "https://a/1.png"}
+	if err := m.UpsertUser(ctx, u); err != nil || u.ID.IsZero() {
+		t.Fatalf("UpsertUser insert: %v id=%s", err, u.ID)
+	}
+	first := u.ID
+	u2 := &User{GithubID: 42, GithubLogin: "octo-renamed", AvatarURL: "https://a/2.png"}
+	if err := m.UpsertUser(ctx, u2); err != nil || u2.ID != first {
+		t.Fatalf("UpsertUser must reuse the row: %v %s != %s", err, u2.ID, first)
+	}
+	if got, _ := m.GetUser(ctx, first); got.GithubLogin != "octo-renamed" || got.AvatarURL != "https://a/2.png" || got.CreatedAt.IsZero() {
+		t.Fatalf("GetUser after upsert = %+v", got)
+	}
+	if users, _ := m.ListUsers(ctx); len(users) != 1 {
+		t.Fatalf("ListUsers = %d, want 1", len(users))
+	}
+	if _, err := m.GetUser(ctx, bson.NewObjectID()); err != ErrNotFound {
+		t.Fatalf("GetUser missing = %v, want ErrNotFound", err)
+	}
+
+	// credentials: insert then update by credentialId, list, delete all
+	c := &Credential{UserID: first, CredentialID: "cred-1", PublicKey: []byte{1, 2}, Transports: []string{"internal"},
+		Flags: CredentialFlags{UserPresent: true, BackupEligible: true, BackupState: true}}
+	if err := m.SaveCredential(ctx, c); err != nil || c.ID.IsZero() {
+		t.Fatalf("SaveCredential insert: %v", err)
+	}
+	c.SignCount = 9
+	if err := m.SaveCredential(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	creds, _ := m.ListCredentials(ctx, first)
+	if len(creds) != 1 || creds[0].SignCount != 9 || !creds[0].Flags.BackupEligible || creds[0].LastUsedAt.IsZero() {
+		t.Fatalf("ListCredentials = %+v", creds)
+	}
+	if other, _ := m.ListCredentials(ctx, bson.NewObjectID()); len(other) != 0 {
+		t.Fatalf("credentials leaked to another user: %d", len(other))
+	}
+	if n, _ := m.DeleteCredentials(ctx, first); n != 1 {
+		t.Fatalf("DeleteCredentials = %d, want 1", n)
+	}
+	if n, _ := m.DeleteCredentials(ctx, first); n != 0 {
+		t.Fatalf("DeleteCredentials twice = %d, want 0", n)
 	}
 }

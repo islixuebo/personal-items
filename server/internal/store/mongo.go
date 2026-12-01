@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	collSystems  = "systems"
-	collAccounts = "accounts"
-	collSecrets  = "secrets"
-	collUsers    = "users"
+	collSystems     = "systems"
+	collAccounts    = "accounts"
+	collSecrets     = "secrets"
+	collUsers       = "users"
+	collCredentials = "webauthn_credentials"
 )
 
 // Mongo is the MongoDB-backed Store.
@@ -37,7 +38,8 @@ func NewMongo(ctx context.Context, uri, db string) (*Mongo, error) {
 }
 
 // EnsureIndexes creates the startup indexes (idempotent):
-// users.githubId unique, accounts.systemId, secrets.type, secrets.expiresAt.
+// users.githubId unique, accounts.systemId, secrets.type, secrets.expiresAt,
+// webauthn_credentials.credentialId unique, webauthn_credentials.userId.
 func (m *Mongo) EnsureIndexes(ctx context.Context) error {
 	type spec struct {
 		coll string
@@ -49,6 +51,8 @@ func (m *Mongo) EnsureIndexes(ctx context.Context) error {
 		{collAccounts, bson.D{{Key: "systemId", Value: 1}}, nil},
 		{collSecrets, bson.D{{Key: "type", Value: 1}}, nil},
 		{collSecrets, bson.D{{Key: "expiresAt", Value: 1}}, nil},
+		{collCredentials, bson.D{{Key: "credentialId", Value: 1}}, options.Index().SetUnique(true)},
+		{collCredentials, bson.D{{Key: "userId", Value: 1}}, nil},
 	} {
 		if _, err := m.db.Collection(s.coll).Indexes().CreateOne(ctx, mongo.IndexModel{Keys: s.keys, Options: s.opts}); err != nil {
 			return err
@@ -79,9 +83,11 @@ func containsRegex(kw string) bson.M {
 	return bson.M{"$regex": regexpQuote(kw), "$options": "i"}
 }
 
-func (m *Mongo) systems() *mongo.Collection  { return m.db.Collection(collSystems) }
-func (m *Mongo) accounts() *mongo.Collection { return m.db.Collection(collAccounts) }
-func (m *Mongo) secrets() *mongo.Collection  { return m.db.Collection(collSecrets) }
+func (m *Mongo) systems() *mongo.Collection     { return m.db.Collection(collSystems) }
+func (m *Mongo) accounts() *mongo.Collection    { return m.db.Collection(collAccounts) }
+func (m *Mongo) secrets() *mongo.Collection     { return m.db.Collection(collSecrets) }
+func (m *Mongo) users() *mongo.Collection       { return m.db.Collection(collUsers) }
+func (m *Mongo) credentials() *mongo.Collection { return m.db.Collection(collCredentials) }
 
 // ---- systems ----
 
@@ -278,6 +284,91 @@ func (m *Mongo) GetSecret(ctx context.Context, id bson.ObjectID) (*Secret, error
 		return nil, mapErr(err)
 	}
 	return &s, nil
+}
+
+// ---- users & webauthn credentials ----
+
+func (m *Mongo) UpsertUser(ctx context.Context, u *User) error {
+	now := nowUTC()
+	res := m.users().FindOneAndUpdate(ctx, bson.M{"githubId": u.GithubID},
+		bson.M{
+			"$set":         bson.M{"githubLogin": u.GithubLogin, "avatarUrl": u.AvatarURL, "updatedAt": now},
+			"$setOnInsert": bson.M{"createdAt": now},
+		},
+		options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After),
+	)
+	var out User
+	if err := res.Decode(&out); err != nil {
+		return err
+	}
+	u.ID, u.CreatedAt, u.UpdatedAt = out.ID, out.CreatedAt, out.UpdatedAt
+	return nil
+}
+
+func (m *Mongo) GetUser(ctx context.Context, id bson.ObjectID) (*User, error) {
+	var u User
+	if err := m.users().FindOne(ctx, bson.M{"_id": id}).Decode(&u); err != nil {
+		return nil, mapErr(err)
+	}
+	return &u, nil
+}
+
+func (m *Mongo) ListUsers(ctx context.Context) ([]User, error) {
+	cur, err := m.users().Find(ctx, bson.M{}, options.Find().SetSort(bson.D{{Key: "createdAt", Value: 1}}))
+	if err != nil {
+		return nil, err
+	}
+	out := []User{}
+	if err := cur.All(ctx, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (m *Mongo) SaveCredential(ctx context.Context, c *Credential) error {
+	now := nowUTC()
+	filter := bson.M{"credentialId": c.CredentialID}
+	upsert := true
+	if !c.ID.IsZero() {
+		filter = bson.M{"_id": c.ID}
+		upsert = false
+	}
+	res := m.credentials().FindOneAndUpdate(ctx, filter,
+		bson.M{
+			"$set": bson.M{
+				"userId": c.UserID, "publicKey": c.PublicKey, "signCount": c.SignCount,
+				"transports": c.Transports, "flags": c.Flags, "lastUsedAt": now,
+			},
+			"$setOnInsert": bson.M{"createdAt": now},
+		},
+		options.FindOneAndUpdate().SetUpsert(upsert).SetReturnDocument(options.After),
+	)
+	var out Credential
+	if err := res.Decode(&out); err != nil {
+		return mapErr(err)
+	}
+	c.ID, c.CreatedAt, c.LastUsedAt = out.ID, out.CreatedAt, out.LastUsedAt
+	return nil
+}
+
+func (m *Mongo) ListCredentials(ctx context.Context, userID bson.ObjectID) ([]Credential, error) {
+	cur, err := m.credentials().Find(ctx, bson.M{"userId": userID}, options.Find().SetSort(bson.D{{Key: "createdAt", Value: 1}}))
+	if err != nil {
+		return nil, err
+	}
+	out := []Credential{}
+	if err := cur.All(ctx, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (m *Mongo) DeleteCredentials(ctx context.Context, userID bson.ObjectID) (int64, error) {
+	res, err := m.credentials().DeleteMany(ctx, bson.M{"userId": userID})
+	if err != nil {
+		return 0, err
+	}
+	return res.DeletedCount, nil
 }
 
 // ---- helpers ----

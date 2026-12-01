@@ -51,6 +51,41 @@ type Secret struct {
 	UpdatedAt time.Time     `bson:"updatedAt" json:"updatedAt"`
 }
 
+// User is the GitHub-authenticated account. The app is single-user, but rows
+// are keyed by githubId so a re-login refreshes login/avatar instead of
+// inserting a duplicate.
+type User struct {
+	ID          bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	GithubID    int64         `bson:"githubId" json:"githubId"`
+	GithubLogin string        `bson:"githubLogin" json:"login"`
+	AvatarURL   string        `bson:"avatarUrl" json:"avatarUrl"`
+	CreatedAt   time.Time     `bson:"createdAt" json:"createdAt"`
+	UpdatedAt   time.Time     `bson:"updatedAt" json:"updatedAt"`
+}
+
+// CredentialFlags are the WebAuthn authenticator flags captured at
+// registration. BackupEligible must persist because the library rejects a
+// later assertion whose BE flag differs from the stored one.
+type CredentialFlags struct {
+	UserPresent    bool `bson:"userPresent" json:"-"`
+	UserVerified   bool `bson:"userVerified" json:"-"`
+	BackupEligible bool `bson:"backupEligible" json:"-"`
+	BackupState    bool `bson:"backupState" json:"-"`
+}
+
+// Credential is a WebAuthn public key credential (Windows Hello) bound to a user.
+type Credential struct {
+	ID           bson.ObjectID   `bson:"_id,omitempty" json:"id"`
+	UserID       bson.ObjectID   `bson:"userId" json:"userId"`
+	CredentialID string          `bson:"credentialId" json:"credentialId"` // base64url of the raw credential id
+	PublicKey    []byte          `bson:"publicKey" json:"-"`               // COSE public key
+	SignCount    uint32          `bson:"signCount" json:"-"`
+	Transports   []string        `bson:"transports" json:"transports"`
+	Flags        CredentialFlags `bson:"flags" json:"-"`
+	CreatedAt    time.Time       `bson:"createdAt" json:"createdAt"`
+	LastUsedAt   time.Time       `bson:"lastUsedAt" json:"lastUsedAt"`
+}
+
 // SystemFilter narrows ListSystems. Empty keyword matches everything.
 type SystemFilter struct {
 	Keyword string
@@ -88,4 +123,17 @@ type Store interface {
 	UpdateSecret(ctx context.Context, s *Secret) error
 	DeleteSecret(ctx context.Context, id bson.ObjectID) error
 	GetSecret(ctx context.Context, id bson.ObjectID) (*Secret, error)
+
+	// UpsertUser inserts u keyed by githubId or refreshes login/avatar of the
+	// existing row; u.ID (and timestamps) are filled in from the stored row.
+	UpsertUser(ctx context.Context, u *User) error
+	GetUser(ctx context.Context, id bson.ObjectID) (*User, error)
+	ListUsers(ctx context.Context) ([]User, error)
+
+	// SaveCredential inserts c (new _id) or, when c.CredentialID already exists,
+	// updates that row in place (signCount, transports, lastUsedAt).
+	SaveCredential(ctx context.Context, c *Credential) error
+	ListCredentials(ctx context.Context, userID bson.ObjectID) ([]Credential, error)
+	// DeleteCredentials removes every credential of the user and returns how many.
+	DeleteCredentials(ctx context.Context, userID bson.ObjectID) (int64, error)
 }

@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"personal-items/server/internal/api"
@@ -56,8 +57,24 @@ func main() {
 	if port == "" {
 		port = "8090"
 	}
+	authCfg := api.AuthConfig{
+		Port:               port,
+		GithubClientID:     os.Getenv("GITHUB_CLIENT_ID"),
+		GithubClientSecret: os.Getenv("GITHUB_CLIENT_SECRET"),
+		GithubAllowedLogin: os.Getenv("GITHUB_ALLOWED_LOGIN"),
+		DevFakeUser:        os.Getenv("DEV_FAKE_USER"),
+		WebAuthnRPID:       os.Getenv("WEBAUTHN_RP_ID"),
+	}
+	if origins := os.Getenv("WEBAUTHN_RP_ORIGINS"); origins != "" {
+		for _, o := range strings.Split(origins, ",") {
+			if o = strings.TrimSpace(o); o != "" {
+				authCfg.WebAuthnOrigins = append(authCfg.WebAuthnOrigins, o)
+			}
+		}
+	}
+
 	log.Printf("personal-items server ready on 127.0.0.1:%s (pid %d, %s)", port, os.Getpid(), time.Now().Format(time.RFC3339))
-	if err := http.ListenAndServe("127.0.0.1:"+port, api.New(st, cip, sm)); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:"+port, api.New(st, cip, sm, authCfg)); err != nil {
 		log.Fatalf("serve: %v", err)
 	}
 }

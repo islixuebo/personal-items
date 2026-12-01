@@ -8,11 +8,13 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 
 	"personal-items/server/internal/crypto"
 	"personal-items/server/internal/session"
 	"personal-items/server/internal/store"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -32,17 +34,54 @@ const (
 )
 
 type api struct {
-	store  store.Store
-	cipher *crypto.Cipher
+	store   store.Store
+	cipher  *crypto.Cipher
+	sm      *session.Manager
+	port    string
+	authCfg AuthConfig
+	wa      *webauthn.WebAuthn
+	mu      sync.Mutex
+	pending map[string]webauthn.SessionData
 }
 
 // New builds the root handler. All routes except /api/auth/* require a valid
 // session cookie; otherwise 401 is returned before the handler runs.
-func New(st store.Store, cip *crypto.Cipher, sm *session.Manager) http.Handler {
-	a := &api{store: st, cipher: cip}
+// An optional AuthConfig enables GitHub OAuth / WebAuthn; without it those
+// endpoints answer 404.
+func New(st store.Store, cip *crypto.Cipher, sm *session.Manager, cfg ...AuthConfig) http.Handler {
+	a := &api{store: st, cipher: cip, sm: sm, pending: make(map[string]webauthn.SessionData)}
+	if len(cfg) > 0 {
+		a.authCfg = cfg[0]
+	}
+	a.port = a.authCfg.Port
+	if a.port == "" {
+		a.port = "8090"
+	}
+	if a.authCfg.WebAuthnRPID != "" {
+		wa, err := webauthn.New(&webauthn.Config{
+			RPID:          a.authCfg.WebAuthnRPID,
+			RPDisplayName: "Personal Items",
+			RPOrigins:     a.authCfg.WebAuthnOrigins,
+		})
+		if err != nil {
+			log.Printf("webauthn config: %v", err)
+		} else {
+			a.wa = wa
+		}
+	}
 
 	// Patterns carry the /api prefix so ServeMux's own redirects keep it.
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+prefix+"/auth/github/start", a.githubStart)
+	mux.HandleFunc("GET "+prefix+"/auth/github/callback", a.githubCallback)
+	mux.HandleFunc("GET "+prefix+"/auth/session", a.sessionInfo)
+	mux.HandleFunc("POST "+prefix+"/auth/logout", a.logout)
+	mux.HandleFunc("POST "+prefix+"/auth/dev-login", a.devLogin)
+	mux.HandleFunc("POST "+prefix+"/auth/webauthn/register/begin", a.registerBegin)
+	mux.HandleFunc("POST "+prefix+"/auth/webauthn/register/finish", a.registerFinish)
+	mux.HandleFunc("POST "+prefix+"/auth/webauthn/login/begin", a.loginBegin)
+	mux.HandleFunc("POST "+prefix+"/auth/webauthn/login/finish", a.loginFinish)
+	mux.HandleFunc("DELETE "+prefix+"/auth/webauthn/credentials", a.deleteCredentials)
 	mux.HandleFunc("GET "+prefix+"/systems", a.listSystems)
 	mux.HandleFunc("POST "+prefix+"/systems", a.createSystem)
 	mux.HandleFunc("GET "+prefix+"/systems/{id}", a.getSystem)

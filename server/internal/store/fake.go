@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 
@@ -11,17 +12,21 @@ import (
 // Fake is an in-memory Store for handler tests. It mirrors the semantics the
 // handlers rely on: ErrNotFound, system existence checks and list filters.
 type Fake struct {
-	Systems  map[bson.ObjectID]*System
-	Accounts map[bson.ObjectID]*Account
-	Secrets  map[bson.ObjectID]*Secret
+	Systems     map[bson.ObjectID]*System
+	Accounts    map[bson.ObjectID]*Account
+	Secrets     map[bson.ObjectID]*Secret
+	Users       map[bson.ObjectID]*User
+	Credentials map[bson.ObjectID]*Credential
 }
 
 // NewFake returns an empty Fake.
 func NewFake() *Fake {
 	return &Fake{
-		Systems:  map[bson.ObjectID]*System{},
-		Accounts: map[bson.ObjectID]*Account{},
-		Secrets:  map[bson.ObjectID]*Secret{},
+		Systems:     map[bson.ObjectID]*System{},
+		Accounts:    map[bson.ObjectID]*Account{},
+		Secrets:     map[bson.ObjectID]*Secret{},
+		Users:       map[bson.ObjectID]*User{},
+		Credentials: map[bson.ObjectID]*Credential{},
 	}
 }
 
@@ -203,4 +208,84 @@ func (f *Fake) GetSecret(_ context.Context, id bson.ObjectID) (*Secret, error) {
 	}
 	cp := *s
 	return &cp, nil
+}
+
+// ---- users & webauthn credentials ----
+
+func (f *Fake) UpsertUser(_ context.Context, u *User) error {
+	for _, cur := range f.Users {
+		if cur.GithubID == u.GithubID {
+			cur.GithubLogin, cur.AvatarURL, cur.UpdatedAt = u.GithubLogin, u.AvatarURL, now()
+			u.ID, u.CreatedAt, u.UpdatedAt = cur.ID, cur.CreatedAt, cur.UpdatedAt
+			return nil
+		}
+	}
+	u.ID = bson.NewObjectID()
+	u.CreatedAt, u.UpdatedAt = now(), now()
+	cp := *u
+	f.Users[u.ID] = &cp
+	return nil
+}
+
+func (f *Fake) GetUser(_ context.Context, id bson.ObjectID) (*User, error) {
+	u, ok := f.Users[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	cp := *u
+	return &cp, nil
+}
+
+func (f *Fake) ListUsers(_ context.Context) ([]User, error) {
+	out := []User{}
+	for _, u := range f.Users {
+		out = append(out, *u)
+	}
+	// deterministic order (Mongo sorts by createdAt)
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, nil
+}
+
+func (f *Fake) SaveCredential(_ context.Context, c *Credential) error {
+	var cur *Credential
+	if !c.ID.IsZero() {
+		cur = f.Credentials[c.ID]
+	} else {
+		for _, k := range f.Credentials {
+			if k.CredentialID == c.CredentialID {
+				cur = k
+				break
+			}
+		}
+	}
+	if cur == nil {
+		c.ID = bson.NewObjectID()
+		c.CreatedAt = now()
+	}
+	c.LastUsedAt = now()
+	cp := *c
+	f.Credentials[c.ID] = &cp
+	return nil
+}
+
+func (f *Fake) ListCredentials(_ context.Context, userID bson.ObjectID) ([]Credential, error) {
+	out := []Credential{}
+	for _, c := range f.Credentials {
+		if c.UserID == userID {
+			out = append(out, *c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, nil
+}
+
+func (f *Fake) DeleteCredentials(_ context.Context, userID bson.ObjectID) (int64, error) {
+	var n int64
+	for id, c := range f.Credentials {
+		if c.UserID == userID {
+			delete(f.Credentials, id)
+			n++
+		}
+	}
+	return n, nil
 }
