@@ -2,7 +2,7 @@ export PATH := $(HOME)/.local/go/bin:$(PATH)
 
 .PHONY: dev dev-server dev-web test build run clean
 
-# 开发：Go 8090 + Vite 5178（两个进程并行）
+# 开发：Go 38417 + Vite 38418（两个进程并行）
 dev:
 	@$(MAKE) -j2 dev-server dev-web
 

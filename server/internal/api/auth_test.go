@@ -32,7 +32,7 @@ func newAuthEnv(t *testing.T, cfg AuthConfig) *authEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Port = "8090"
+	cfg.Port = "38417"
 	st := store.NewFake()
 	return &authEnv{t: t, h: New(st, cip, sm, cfg), st: st, sm: sm, cfg: cfg}
 }
@@ -187,8 +187,8 @@ func TestWebAuthnLoginBeginWithoutCredential(t *testing.T) {
 		DevFakeUser:  "islixuebo",
 		WebAuthnRPID: "localhost",
 		WebAuthnOrigins: []string{
-			"http://localhost:5178",
-			"http://localhost:8090",
+			"http://localhost:38418",
+			"http://localhost:38417",
 		},
 	})
 	e.request(http.MethodPost, "/api/auth/dev-login", nil)
@@ -199,7 +199,7 @@ func TestWebAuthnLoginBeginWithoutCredential(t *testing.T) {
 }
 
 func TestDeleteCredentialsRequiresSession(t *testing.T) {
-	e := newAuthEnv(t, AuthConfig{WebAuthnRPID: "localhost", WebAuthnOrigins: []string{"http://localhost:8090"}})
+	e := newAuthEnv(t, AuthConfig{WebAuthnRPID: "localhost", WebAuthnOrigins: []string{"http://localhost:38417"}})
 	w := e.request(http.MethodDelete, "/api/auth/webauthn/credentials", nil)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("delete credentials without session = %d, want 401", w.Code)

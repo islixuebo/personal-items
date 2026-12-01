@@ -55,7 +55,7 @@ func New(st store.Store, cip *crypto.Cipher, sm *session.Manager, cfg ...AuthCon
 	}
 	a.port = a.authCfg.Port
 	if a.port == "" {
-		a.port = "8090"
+		a.port = "38417"
 	}
 	if a.authCfg.WebAuthnRPID != "" {
 		wa, err := webauthn.New(&webauthn.Config{
