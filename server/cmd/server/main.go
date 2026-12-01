@@ -1,18 +1,23 @@
 // Command server is the personal-items backend entry point.
 //
-// Task 1 scope: load configuration and validate MASTER_KEY. HTTP routing,
-// Mongo wiring, OAuth and WebAuthn are added in later tasks.
+// Scope so far: load configuration, validate MASTER_KEY / SESSION_SECRET,
+// connect Mongo, ensure indexes and serve the /api CRUD routes. GitHub OAuth,
+// WebAuthn and .env loading are added in later tasks.
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"time"
 
+	"personal-items/server/internal/api"
 	"personal-items/server/internal/crypto"
 	"personal-items/server/internal/session"
+	"personal-items/server/internal/store"
 )
 
 func main() {
@@ -20,18 +25,41 @@ func main() {
 	if err != nil {
 		log.Fatalf("startup: %v", err)
 	}
-	if _, err := crypto.New(key); err != nil {
+	cip, err := crypto.New(key)
+	if err != nil {
 		log.Fatalf("startup: %v", err)
 	}
-	if _, err := session.NewManager(os.Getenv("SESSION_SECRET"), session.DefaultTTL); err != nil {
+	sm, err := session.NewManager(os.Getenv("SESSION_SECRET"), session.DefaultTTL)
+	if err != nil {
 		log.Fatalf("startup: %v", err)
 	}
+
+	uri := os.Getenv("MONGO_URI")
+	if uri == "" {
+		uri = "mongodb://127.0.0.1:27017"
+	}
+	dbName := os.Getenv("MONGO_DB")
+	if dbName == "" {
+		dbName = "personal_items"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	st, err := store.NewMongo(ctx, uri, dbName)
+	if err != nil {
+		log.Fatalf("startup: mongo %s: %v", uri, err)
+	}
+	if err := st.EnsureIndexes(ctx); err != nil {
+		log.Fatalf("startup: ensure indexes: %v", err)
+	}
+	cancel()
 
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8090"
 	}
 	log.Printf("personal-items server ready on 127.0.0.1:%s (pid %d, %s)", port, os.Getpid(), time.Now().Format(time.RFC3339))
+	if err := http.ListenAndServe("127.0.0.1:"+port, api.New(st, cip, sm)); err != nil {
+		log.Fatalf("serve: %v", err)
+	}
 }
 
 // loadMasterKey decodes the base64 MASTER_KEY and enforces 32 bytes.
