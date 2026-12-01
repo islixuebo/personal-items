@@ -13,7 +13,7 @@
 - 代码目录固定为 `/home/lixuebo/00.project/personal-items/main`，Go 可执行文件用 `~/.local/go/bin/go`。
 - Vue 锁定 `3.6.0-rc.17`、Vite `8`、`@vitejs/plugin-vue@6.0.11`；逐个 SFC 使用 `<script setup vapor>`，不使用全局 Vapor 开关。
 - 前端不引入 Pinia、vue-router、Ant Design Vue；只用 `ref`/`computed` 与原生 CSS。
-- WebAuthn RP ID 为 `localhost`，origins 为 `http://localhost:5178,http://localhost:8090`。
+- WebAuthn RP ID 为 `localhost`，origins 为 `http://localhost:38418,http://localhost:38417`。
 - MongoDB 复用 `jira-mongo` 容器（127.0.0.1:27017），库名 `personal_items`。
 - 密文格式 `v1:<base64(nonce|ciphertext)>`，nonce 12 字节随机；主密钥来自 `MASTER_KEY`（32 字节 base64）。
 - 列表接口绝不返回明文或完整密文，只返回 `hasValue` 与掩码 `••••••`。

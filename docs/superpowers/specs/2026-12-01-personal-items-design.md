@@ -90,8 +90,8 @@ personal-items/main
 
 ## 5. 架构与运行
 
-- 开发：Go 监听 `127.0.0.1:8090`，Vite 监听 `5178` 并把 `/api` 代理到 8090；Cookie 同属 `localhost`，跨端口共享。
-- 生产：`pnpm build` 产物由 Go `//go:embed` 内嵌，单端口 8090 提供页面与接口。
+- 开发：Go 监听 `127.0.0.1:38417`，Vite 监听 `38418` 并把 `/api` 代理到 38417；Cookie 同属 `localhost`，跨端口共享。
+- 生产：`pnpm build` 产物由 Go `//go:embed` 内嵌，单端口 38417 提供页面与接口。
 - 分层：handler（HTTP 校验）→ service（业务流程）→ store（Mongo 仓储接口）。handler 只依赖仓储接口，便于用假实现做单元测试。
 - 启动时自动创建索引：`users.githubId` 唯一、`accounts.systemId`、`secrets.type`、`secrets.expiresAt`。
 
@@ -259,7 +259,7 @@ Vapor 实现要点：每个组件 `<script setup vapor>`；列表用 `v-for` + `
 ## 12. 配置项（`.env`）
 
 ```
-PORT=8090
+PORT=38417
 MONGO_URI=mongodb://127.0.0.1:27017
 MONGO_DB=personal_items
 MASTER_KEY=            # 32 字节 base64
@@ -268,7 +268,7 @@ GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 GITHUB_ALLOWED_LOGIN=islixuebo
 WEBAUTHN_RP_ID=localhost
-WEBAUTHN_RP_ORIGINS=http://localhost:5178,http://localhost:8090
+WEBAUTHN_RP_ORIGINS=http://localhost:38418,http://localhost:38417
 DEV_FAKE_USER=         # 非空时启用 /api/auth/dev-login，仅供本地开发
 ```
 
@@ -281,7 +281,7 @@ DEV_FAKE_USER=         # 非空时启用 /api/auth/dev-login，仅供本地开�
 - `api`：用假仓储测试参数校验、409、401/403、reveal 掩码行为。
 - 前端：`vue-tsc --noEmit` 与 `pnpm build` 通过。
 
-手动验收（Windows 侧 Edge 打开 `http://localhost:5178`）：
+手动验收（Windows 侧 Edge 打开 `http://localhost:38418`）：
 
 1. GitHub 登录成功，非白名单账号被拒。
 2. 新建系统、账号、密钥，刷新后数据仍在，列表中看不到明文。
@@ -293,8 +293,8 @@ DEV_FAKE_USER=         # 非空时启用 /api/auth/dev-login，仅供本地开�
 ## 14. 风险与依赖
 
 - Vue 3.6 仅 RC：锁定 `3.6.0-rc.17`，出现编译问题时可临时改用 `<script setup>` 非 Vapor 组件排查。
-- GitHub OAuth App 需用户创建，回调地址填 `http://localhost:8090/api/auth/github/callback`；未提供前用 `DEV_FAKE_USER` 开发。
-- Windows Hello 依赖 Windows 侧浏览器与 WSL 端口转发；如代理异常，需在 Windows 用 `localhost:8090` 访问生产模式验证。
+- GitHub OAuth App 需用户创建，回调地址填 `http://localhost:38417/api/auth/github/callback`；未提供前用 `DEV_FAKE_USER` 开发。
+- Windows Hello 依赖 Windows 侧浏览器与 WSL 端口转发；如代理异常，需在 Windows 用 `localhost:38417` 访问生产模式验证。
 - 主密钥与数据库必须分开备份。
 
 ## 15. 当前进度与下一步
