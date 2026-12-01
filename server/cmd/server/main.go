@@ -1,14 +1,15 @@
 // Command server is the personal-items backend entry point.
 //
-// Scope so far: load configuration, validate MASTER_KEY / SESSION_SECRET,
-// connect Mongo, ensure indexes and serve the /api CRUD routes. GitHub OAuth,
-// WebAuthn and .env loading are added in later tasks.
+// Loads configuration from the environment, validates MASTER_KEY /
+// SESSION_SECRET, connects Mongo, ensures indexes and serves the /api routes
+// plus the embedded frontend when present.
 package main
 
 import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"personal-items/server/internal/crypto"
 	"personal-items/server/internal/session"
 	"personal-items/server/internal/store"
+	"personal-items/server/internal/web"
 )
 
 func main() {
@@ -73,10 +75,53 @@ func main() {
 		}
 	}
 
+	handler := api.New(st, cip, sm, authCfg)
+	if web.HasIndex() {
+		root := http.NewServeMux()
+		root.Handle("/api/", handler)
+		root.Handle("/", spaHandler())
+		handler = root
+	}
+
 	log.Printf("personal-items server ready on 127.0.0.1:%s (pid %d, %s)", port, os.Getpid(), time.Now().Format(time.RFC3339))
-	if err := http.ListenAndServe("127.0.0.1:"+port, api.New(st, cip, sm, authCfg)); err != nil {
+	if err := http.ListenAndServe("127.0.0.1:"+port, handler); err != nil {
 		log.Fatalf("serve: %v", err)
 	}
+}
+
+// spaHandler serves embedded static assets and falls back to index.html for
+// client-side paths, so refreshing a non-root URL still loads the app.
+func spaHandler() http.Handler {
+	sub, err := fs.Sub(web.Files, "dist")
+	if err != nil {
+		log.Fatalf("embed frontend: %v", err)
+	}
+	files := http.FileServer(http.FS(sub))
+	serveIndex := func(w http.ResponseWriter) {
+		// FileServer redirects /index.html to ./; serve the entry explicitly.
+		data, err := fs.ReadFile(sub, "index.html")
+		if err != nil {
+			http.Error(w, "index.html not embedded", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(data)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/")
+		if path == "" || path == "index.html" {
+			serveIndex(w)
+			return
+		}
+		f, err := sub.Open(path)
+		if err != nil {
+			// Unknown client-side route: let the SPA handle it.
+			serveIndex(w)
+			return
+		}
+		_ = f.Close()
+		files.ServeHTTP(w, r)
+	})
 }
 
 // loadMasterKey decodes the base64 MASTER_KEY and enforces 32 bytes.
