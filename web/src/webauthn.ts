@@ -1,16 +1,25 @@
 // WebAuthn 选项中的二进制字段由 go-webauthn 以 base64url 字符串传输，
 // 调用 navigator.credentials 前需转成 ArrayBuffer，返回的凭据再转回 base64url 字符串。
 
-// 后端生成的选项结构（challenge / user.id / allowCredentials.id 仍为 base64url 字符串）
-export interface EncodedCreationOptions extends Omit<PublicKeyCredentialCreationOptions, 'challenge' | 'user' | 'excludeCredentials'> {
+// go-webauthn 的 BeginRegistration/BeginLogin 返回 { publicKey: ... } 包装结构，
+// 其中 challenge / user.id / allowCredentials.id 仍为 base64url 字符串。
+interface EncodedCreationPublicKey extends Omit<PublicKeyCredentialCreationOptions, 'challenge' | 'user' | 'excludeCredentials'> {
   challenge: string
   user: Omit<PublicKeyCredentialUserEntity, 'id'> & { id: string }
   excludeCredentials?: Array<Omit<PublicKeyCredentialDescriptor, 'id'> & { id: string }>
 }
 
-export interface EncodedRequestOptions extends Omit<PublicKeyCredentialRequestOptions, 'challenge' | 'allowCredentials'> {
+interface EncodedRequestPublicKey extends Omit<PublicKeyCredentialRequestOptions, 'challenge' | 'allowCredentials'> {
   challenge: string
   allowCredentials?: Array<Omit<PublicKeyCredentialDescriptor, 'id'> & { id: string }>
+}
+
+export interface EncodedCreationOptions {
+  publicKey: EncodedCreationPublicKey
+}
+
+export interface EncodedRequestOptions {
+  publicKey: EncodedRequestPublicKey
 }
 
 function b64urlToBuffer(s: string): ArrayBuffer {
@@ -27,19 +36,21 @@ function bufferToB64url(buf: ArrayBuffer): string {
 }
 
 export function decodeCreationOptions(o: EncodedCreationOptions): PublicKeyCredentialCreationOptions {
+  const pk = o.publicKey
   return {
-    ...o,
-    challenge: b64urlToBuffer(o.challenge),
-    user: { ...o.user, id: b64urlToBuffer(o.user.id) },
-    excludeCredentials: o.excludeCredentials?.map((c) => ({ ...c, id: b64urlToBuffer(c.id) })),
+    ...pk,
+    challenge: b64urlToBuffer(pk.challenge),
+    user: { ...pk.user, id: b64urlToBuffer(pk.user.id) },
+    excludeCredentials: pk.excludeCredentials?.map((c) => ({ ...c, id: b64urlToBuffer(c.id) })),
   }
 }
 
 export function decodeRequestOptions(o: EncodedRequestOptions): PublicKeyCredentialRequestOptions {
+  const pk = o.publicKey
   return {
-    ...o,
-    challenge: b64urlToBuffer(o.challenge),
-    allowCredentials: o.allowCredentials?.map((c) => ({ ...c, id: b64urlToBuffer(c.id) })),
+    ...pk,
+    challenge: b64urlToBuffer(pk.challenge),
+    allowCredentials: pk.allowCredentials?.map((c) => ({ ...c, id: b64urlToBuffer(c.id) })),
   }
 }
 
