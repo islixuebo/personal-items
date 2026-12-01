@@ -6,8 +6,11 @@
 web/node_modules/
 web/dist/
 server/bin/
+server/internal/web/dist/*
+!server/internal/web/dist/.keep
 *.exe
 
 # 系统文件
 .DS_Store
 Thumbs.db
+.superpowers/
