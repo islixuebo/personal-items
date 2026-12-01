@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -232,5 +233,35 @@ func TestMongoStore(t *testing.T) {
 	}
 	if n, _ := m.DeleteCredentials(ctx, first); n != 0 {
 		t.Fatalf("DeleteCredentials twice = %d, want 0", n)
+	}
+}
+
+// TestDeleteSystemCascadeFailureKeepsSystem locks in the delete ordering:
+// a failing child deletion must leave the parent system intact and retryable.
+func TestDeleteSystemCascadeFailureKeepsSystem(t *testing.T) {
+	ctx := context.Background()
+	f := NewFake()
+	sys := &System{Name: "GitHub", Env: "生产"}
+	if err := f.CreateSystem(ctx, sys); err != nil {
+		t.Fatal(err)
+	}
+	acc := &Account{SystemID: sys.ID, Username: "u", PasswordEnc: "v1:xxx"}
+	if err := f.CreateAccount(ctx, acc); err != nil {
+		t.Fatal(err)
+	}
+	f.DeleteAccountsErr = errors.New("injected failure")
+	if err := f.DeleteSystem(ctx, sys.ID, true); err == nil {
+		t.Fatal("want injected error")
+	}
+	if _, err := f.GetSystem(ctx, sys.ID); err != nil {
+		t.Fatalf("system must remain after failed cascade: %v", err)
+	}
+	accounts, err := f.ListAccounts(ctx, sys.ID)
+	if err != nil || len(accounts) != 1 {
+		t.Fatalf("accounts must remain: %v, %v", accounts, err)
+	}
+	f.DeleteAccountsErr = nil
+	if err := f.DeleteSystem(ctx, sys.ID, true); err != nil {
+		t.Fatal(err)
 	}
 }

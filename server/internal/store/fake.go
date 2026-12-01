@@ -17,6 +17,9 @@ type Fake struct {
 	Secrets     map[bson.ObjectID]*Secret
 	Users       map[bson.ObjectID]*User
 	Credentials map[bson.ObjectID]*Credential
+
+	// DeleteAccountsErr injects a failure to verify cascade ordering.
+	DeleteAccountsErr error
 }
 
 // NewFake returns an empty Fake.
@@ -68,14 +71,19 @@ func (f *Fake) DeleteSystem(_ context.Context, id bson.ObjectID, cascade bool) e
 	if _, ok := f.Systems[id]; !ok {
 		return ErrNotFound
 	}
-	delete(f.Systems, id)
 	if cascade {
-		return f.DeleteAccountsBySystem(context.Background(), id)
+		if err := f.DeleteAccountsBySystem(context.Background(), id); err != nil {
+			return err
+		}
 	}
+	delete(f.Systems, id)
 	return nil
 }
 
 func (f *Fake) DeleteAccountsBySystem(_ context.Context, systemID bson.ObjectID) error {
+	if f.DeleteAccountsErr != nil {
+		return f.DeleteAccountsErr
+	}
 	for aid, a := range f.Accounts {
 		if a.SystemID == systemID {
 			delete(f.Accounts, aid)

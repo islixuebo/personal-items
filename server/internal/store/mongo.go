@@ -126,17 +126,21 @@ func (m *Mongo) UpdateSystem(ctx context.Context, s *System) error {
 }
 
 func (m *Mongo) DeleteSystem(ctx context.Context, id bson.ObjectID, cascade bool) error {
+	if _, err := m.GetSystem(ctx, id); err != nil {
+		return err
+	}
+	if cascade {
+		// Delete children first: if this fails the system stays intact and the
+		// client can retry. Deleting the parent first would orphan accounts.
+		if err := m.DeleteAccountsBySystem(ctx, id); err != nil {
+			return err
+		}
+	}
 	res, err := m.systems().DeleteOne(ctx, bson.M{"_id": id})
 	if err != nil {
 		return err
 	}
-	if res.DeletedCount == 0 {
-		return ErrNotFound
-	}
-	if cascade {
-		return m.DeleteAccountsBySystem(ctx, id)
-	}
-	return nil
+	return matched(res.DeletedCount)
 }
 
 func (m *Mongo) GetSystem(ctx context.Context, id bson.ObjectID) (*System, error) {
